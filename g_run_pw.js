@@ -93,17 +93,36 @@ async function main() {
       const ctx2 = await browser.newContext(mdev);
       await ctx2.addCookies(cookies.map(c => ({ name: c.name, value: c.value, domain: c.domain, path: c.path, httpOnly: c.httpOnly, secure: c.secure, sameSite: c.sameSite })));
       const p2 = await ctx2.newPage();
-      p2.on('response', async r => { if (/shorturl|batchexecute|verify/i.test(r.url())) { let b = ''; try { b = (await r.text()).slice(0, 160); } catch (e) {} log('M-RED', r.status(), r.request().method(), r.url().slice(0, 80), b.replace(/\n/g, ' ').slice(0, 120)); } });
+      let intent = null;
+      p2.on('request', r => { if (r.url().startsWith('intent://')) { intent = r.url(); log('INTENT', intent); } });
       await p2.goto('https://g.co/verify/' + vm[1], { waitUntil: 'domcontentloaded', timeout: 60000 }).catch(e => log('M-GOTO-ERR', e.message));
-      for (let k = 0; k < 8; k++) {
-        await sleep(3000);
-        const s2 = await state(p2);
-        log('MOBILE', k, s2.url, '|', s2.txt.slice(0, 260));
-        if (k === 1) { const btn = p2.locator('button:has-text("Continue"), [role=button]:has-text("Continue"), button:has-text("Verify")').first(); if (await btn.count()) { await btn.click().catch(() => {}); log('MOBILE-CLICKED'); } }
-        if (s2.txt.trim() && s2.txt.trim() !== 'Loading') { if (!/Loading/.test(s2.txt.slice(0, 12))) break; }
+      for (let k = 0; k < 12 && !intent; k++) await sleep(1000);
+      if (!intent) { const h = await p2.content().catch(() => ''); const mm = h.match(/intent:\/\/accounts\.google\.com\/devicephoneverification\/begin[^"'\\]+/); intent = mm && mm[0]; }
+      result.intent = intent || null;
+      if (intent) {
+        const u = 'https://accounts.google.com/devicephoneverification/begin' + intent.split('/devicephoneverification/begin')[1].split('#Intent;')[0];
+        log('DPV_URL', u);
+        const p3 = await ctx2.newPage();
+        let sms = null;
+        p3.on('request', r => { if (/^sms:|^smsto:/i.test(r.url())) { sms = r.url(); log('SMS_URI', sms); } });
+        p3.on('response', async r => { if (/batchexecute/.test(r.url())) { let b = ''; try { b = (await r.text()).slice(0, 600); } catch (e) {} log('DPV-RED', r.status(), r.url().slice(0, 90), b.replace(/\n/g, ' ').slice(0, 400)); } });
+        await p3.goto(u, { waitUntil: 'domcontentloaded', timeout: 60000 }).catch(e => log('DPV-GOTO-ERR', e.message));
+        for (let k = 0; k < 10; k++) {
+          await sleep(2000);
+          const s3 = await state(p3);
+          log('DPV', k, s3.url, '|', s3.txt.slice(0, 280));
+          if (/Send SMS/i.test(s3.txt)) break;
+          if (/couldn.t verify your info/i.test(s3.txt)) break;
+        }
+        const btn = p3.locator('button:has-text("Send SMS")').first();
+        if (await btn.count()) { await btn.click().catch(e => log('DPV-CLICK-ERR', e.message)); await sleep(3000); }
+        const s4 = await state(p3);
+        log('DPV_AFTER', s4.url, '|', s4.txt.slice(0, 300));
+        result.sms_uri = sms; result.dpv_txt = s4.txt.slice(0, 600);
+        await p3.screenshot({ path: 'dpv.png' }).catch(() => {});
       }
       result.mobile_txt = (await state(p2)).txt;
-      await sleep(5000); await step(page, 'after_mobile');
+      await sleep(3000); await step(page, 'after_mobile');
     }
     for (let i = 0; i < 10; i++) {
       const st = await state(page);
