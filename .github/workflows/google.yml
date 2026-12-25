@@ -7,6 +7,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: setup
-        run: npm i puppeteer-core@23 --silent --no-audit --no-fund
+        run: npm i playwright-core --silent --no-audit --no-fund
       - name: run
-        run: node g_run.js
+        run: node g_run_pw.js
