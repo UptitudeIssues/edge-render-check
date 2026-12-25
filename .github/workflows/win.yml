@@ -3,7 +3,7 @@ on: [workflow_dispatch]
 jobs:
   w:
     runs-on: windows-latest
-    timeout-minutes: 15
+    timeout-minutes: 12
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -12,4 +12,4 @@ jobs:
       - shell: pwsh
         run: |
           npm i puppeteer-core@23 --silent --no-audit --no-fund
-          node win6_run.js
+          node win7_run.js
