@@ -1,0 +1,12 @@
+name: gcheck
+on: [workflow_dispatch]
+jobs:
+  g:
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: setup
+        run: npm i puppeteer-core@23 --silent --no-audit --no-fund
+      - name: run
+        run: node g_run.js
