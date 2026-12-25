@@ -23,11 +23,17 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
-      - shell: pwsh
+      - name: deps
+        timeout-minutes: 5
+        shell: pwsh
+        run: |
+          npm config set fetch-timeout 45000 fetch-retries 1 fetch-retry-mintimeout 5000 fetch-retry-maxtimeout 15000
+          npm i puppeteer-core@23 --silent --no-audit --no-fund
+      - name: sweep
+        shell: pwsh
         env:
           SWEEP_USER: ${{ inputs.user }}
           SWEEP_FROM: ${{ inputs.from }}
           SWEEP_TO: ${{ inputs.to }}
         run: |
-          npm i puppeteer-core@23 --silent --no-audit --no-fund
           node usersweep_run.js
