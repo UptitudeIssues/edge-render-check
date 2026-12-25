@@ -28,7 +28,7 @@ async function pageState(page) {
   })).catch(() => ({ url: page.url(), title: '', txt: 'EVAL_ERR' }));
 }
 async function clickText(page, re, sel) {
-  const ok = await page.evaluate((src, sel) => {
+  const pt = await page.evaluate((src, sel) => {
     const rx = new RegExp(src, 'i');
     const list = Array.from(document.querySelectorAll(sel || 'button, [role=button], a, div[jsname]'));
     const vis = (el) => {
@@ -46,11 +46,21 @@ async function clickText(page, re, sel) {
     hits.sort((a, b) => a[0] - b[0]);
     if (!hits.length) return null;
     const el = hits[0][1];
-    try { el.focus && el.focus(); } catch (e) {}
-    el.click();
-    return hits[0][2];
+    try { el.scrollIntoView({ block: 'center' }); } catch (e) {}
+    const r = el.getBoundingClientRect();
+    return { x: Math.round(r.left + r.width / 2), y: Math.round(r.top + r.height / 2), t: hits[0][2] };
   }, re.source, sel || null).catch(() => null);
-  return ok;
+  if (!pt) return null;
+  await page.mouse.click(pt.x, pt.y);
+  return pt.t;
+}
+async function clickNext(page, log) {
+  const before = page.url();
+  const r = await clickText(page, /^Next$/);
+  await sleep(2500);
+  if (page.url() === before) { await page.keyboard.press('Enter'); await sleep(2500); }
+  log('CLICK-NEXT', r, 'moved=', page.url() !== before);
+  return r;
 }
 async function typeInto(page, selector, text) {
   const el = await page.waitForSelector(selector, { visible: true, timeout: 30000 });
@@ -110,23 +120,25 @@ async function main() {
     await step('name');
     await typeInto(page, 'input[name=firstName]', 'Ethan');
     await typeInto(page, 'input[name=lastName]', 'Brooks');
-    log('CLICK-NEXT-NAME', await clickText(page, /^Next$/));
-    try { await page.waitForSelector('input[name=day]', { visible: true, timeout: 12000 }); } catch (e) { log('NO-BDAY', await pageState(page)); await page.keyboard.press('Enter'); await sleep(3000); }
+    await clickNext(page, log);
+    try { await page.waitForSelector('input[name=day]', { visible: true, timeout: 15000 }); } catch (e) { log('NO-BDAY', await pageState(page)); }
     await sleep(1500);
     await step('bday');
     log('COMBO0', await pickCombo(page, 0, ['March', 'April']));
     await typeInto(page, 'input[name=day]', '14');
     await typeInto(page, 'input[name=year]', '1991');
     log('COMBO1', await pickCombo(page, 1, ['Rather not say', 'Male']));
-    await clickText(page, /^Next$/);
-    await sleep(4500);
+    await clickNext(page, log);
+    await page.waitForSelector('input[name=Username]', { visible: true, timeout: 15000 }).catch(e => log('NO-USERNAME', e.message));
+    await sleep(1500);
     await step('username');
     await clickText(page, /Use your existing email/);
     await sleep(3000);
     await step('emailpage');
     await typeInto(page, 'input[name=Username], input[type=email], input[name=email]', EMAIL);
-    await clickText(page, /^Next$/);
-    await sleep(4000);
+    await clickNext(page, log);
+    await page.waitForSelector('input[name=code]', { visible: true, timeout: 15000 }).catch(e => log('NO-CODEINPUT', e.message));
+    await sleep(1000);
     await step('verifyemail');
     // poll mailbox for the 6-digit code
     let code = null;
@@ -149,16 +161,16 @@ async function main() {
     result.code = code;
     if (!code) { result.error = 'no_email_code'; return result; }
     await typeInto(page, 'input[name=code]', code);
-    await clickText(page, /^Next$/);
-    await sleep(5000);
+    await clickNext(page, log);
+    await sleep(2500);
     const stPw = await step('password');
     const pws = await page.$$('input[type=password]');
     log('PWCOUNT', pws.length);
     if (pws.length >= 1) {
       await pws[0].type(PW, { delay: 20 });
       if (pws[1]) await pws[1].type(PW, { delay: 20 });
-      await clickText(page, /^Next$/);
-      await sleep(6000);
+      await clickNext(page, log);
+      await sleep(4000);
       const stAfter = await step('afterpw');
       const txt = await page.evaluate(() => document.body.innerText).catch(() => '');
       const vm = txt.match(/g\.co\/verify\/([A-Za-z0-9_-]+)/);
