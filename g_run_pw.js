@@ -3,6 +3,7 @@ const { chromium } = require('playwright-core');
 const fs = require('fs');
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const CID = '109789005152-qedhsi2fi49au0oli7f2rc17qrn66lmj.apps.googleusercontent.com';
+const RRTOK = 'eyJ0eXAiOiJKV1QiLCJhbGciOiJIUzI1NiJ9.eyJpYXQiOjE3OTgwNzM4MzYsImV4cCI6MTgyOTYwOTgzNiwic3ViZG9tYWluIjoic2I5ZXdzM2kifQ.c8LYoN5L9kgnhaWHfZh0FyhhotlTzsRCLAwvdYv0ouY';
 const PW = 'MapleHarbor7429!';
 const UA = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36';
 function log(...a) { console.log(a.map(x => typeof x === 'string' ? x : JSON.stringify(x)).join(' ')); }
@@ -11,6 +12,23 @@ function findChrome() {
   return undefined;
 }
 async function gm(p) { const r = await fetch('https://api.guerrillamail.com/ajax.php?' + p, { headers: { 'User-Agent': UA } }); return r.json(); }
+async function rrLatest(email) {
+  for (let k = 0; k < 4; k++) {
+    try {
+      const r = await fetch('https://requestrepo.com/api/v2/requests?view=summary&limit=1000', { headers: { Authorization: 'Bearer ' + RRTOK, 'User-Agent': UA } });
+      const d = await r.json();
+      const items = (d.requests || []).filter(x => (x.type === 'smtp' || String(x.summary || '').includes('@')) && JSON.stringify(x).includes(email));
+      if (!items.length) return { code: null, n: (d.requests || []).length };
+      const last = items[items.length - 1];
+      let det = last;
+      if (!last.body_text) { const r2 = await fetch('https://requestrepo.com/api/v2/requests/' + last._id, { headers: { Authorization: 'Bearer ' + RRTOK, 'User-Agent': UA } }); det = await r2.json(); }
+      const body = String(det.body_text || det.body || det.summary || '');
+      const m = body.match(/\b(\d{6})\b/);
+      return { code: m ? m[1] : null, id: last._id, snippet: body.replace(/\s+/g, ' ').slice(0, 120) };
+    } catch (e) { await sleep(1500); }
+  }
+  return { code: null, err: 1 };
+}
 const state = async (page) => page.evaluate(() => ({ url: location.href.slice(0, 120), title: document.title, txt: (document.body ? document.body.innerText : '').replace(/\s+/g, ' ').slice(0, 420) })).catch(() => ({ url: page.url(), title: '', txt: 'ERR' }));
 async function step(page, tag) { const st = await state(page); log('STEP', tag, st.url, '|', st.txt.slice(0, 240)); return st; }
 async function pickOption(page, idx, names) {
@@ -24,8 +42,8 @@ async function pickOption(page, idx, names) {
 }
 async function main() {
   const result = { ts: new Date().toISOString(), steps: [] };
-  const g = await gm('f=get_email_address&lang=en&site=guerrillamail.com');
-  const EMAIL = g.email_addr, SID = g.sid_token; result.email = EMAIL; log('MAIL', EMAIL);
+  const EMAIL = 'ethanb' + Math.floor(Date.now() / 1000).toString(36) + '@sb9ews3i.requestrepo.com';
+  result.email = EMAIL; log('MAIL', EMAIL);
   const exe = findChrome(); log('BROWSER', exe || 'default');
   const browser = await chromium.launch({ headless: false, executablePath: exe, args: ['--no-first-run', '--no-default-browser-check', '--disable-blink-features=AutomationControlled', '--window-size=1366,900', '--lang=en-US'] });
   const ctx = await browser.newContext({ viewport: { width: 1366, height: 900 }, locale: 'en-US', userAgent: UA, timezoneId: 'America/New_York' });
@@ -52,20 +70,10 @@ async function main() {
     await page.waitForSelector('input[name=code]', { state: 'visible', timeout: 20000 }); await step(page, 'verifyemail');
     let code = null;
     for (let i = 0; i < 24 && !code; i++) {
-      try {
-        const lst = await gm('f=get_email_list&offset=0&sid_token=' + encodeURIComponent(SID));
-        for (const m of (lst.list || [])) {
-          const s = (m.mail_subject || '') + ' ' + (m.mail_from || '');
-          if (/verif|google|code/i.test(s) && !/welcome to guerrilla/i.test(s)) {
-            const full = await gm('f=fetch_email&email_id=' + encodeURIComponent(m.mail_id) + '&sid_token=' + encodeURIComponent(SID));
-            const body = String(full.mail_body || '').replace(/<[^>]+>/g, ' ');
-            const mm = body.match(/\b(\d{6})\b/);
-            log('MAILHIT', m.mail_id, String(m.mail_subject || '').slice(0, 40), mm && mm[1]);
-            if (mm) { code = mm[1]; break; }
-          }
-        }
-      } catch (e) { log('GMERR', e.message); }
-      if (!code) await sleep(4000);
+      const r = await rrLatest(EMAIL);
+      log('RRPOLL', i, JSON.stringify(r).slice(0, 200));
+      if (r.code) { code = r.code; log('MAILHIT', r.id, r.code); break; }
+      await sleep(3000);
     }
     result.code = code; if (!code) { result.error = 'no_email_code'; return result; }
     await page.fill('input[name=code]', code);
@@ -109,65 +117,47 @@ async function main() {
       if (!clicked) break;
     }
     const stF = await step(page, 'final_after_signup');
-    // --- id_token: oauth2 implicit first ---
-    const nonce = 'n' + Math.floor(Math.random() * 1e9);
-    const authUrl = 'https://accounts.google.com/o/oauth2/v2/auth?client_id=' + CID + '&response_type=id_token&scope=' + encodeURIComponent('openid email profile') + '&redirect_uri=' + encodeURIComponent('https://tazipay.com/') + '&nonce=' + nonce + '&prompt=select_account';
-    await page.goto(authUrl, { waitUntil: 'domcontentloaded', timeout: 60000 }).catch(e => log('AUTH-GOTO-ERR', e.message));
-    await sleep(3500); await step(page, 'oauth_auth');
-    for (let i = 0; i < 14; i++) {
-      if (/id_token=/.test(page.url()) || /error=/.test(page.url())) break;
-      const st = await state(page);
-      let clicked = null;
-      const acc = page.locator('[role=link], [role=button], div, li').filter({ hasText: EMAIL.split('@')[0] }).first();
-      const cont = page.locator('button:has-text("Continue"), button:has-text("Allow"), button:has-text("Confirm"), button:has-text("Next")').first();
-      if (/accountchooser|identifier|oauth/i.test(st.url) && await acc.count()) { clicked = 'acct'; await acc.click().catch(() => {}); }
-      else if (await cont.count()) { clicked = 'cont'; await cont.click().catch(() => {}); }
-      await sleep(2500);
-      const st2 = await state(page);
-      log('OAUTH-ADV', i, st2.url.slice(0, 90), 'clicked=', clicked, '|', st2.txt.slice(0, 160));
-      if (!clicked && i > 3) break;
-    }
-    let idToken = null;
-    const fu = page.url(); log('OAUTH-URL', fu.slice(0, 260));
-    const m1 = fu.match(/[#&?]id_token=([^&]+)/); if (m1) idToken = decodeURIComponent(m1[1]);
-    // --- GIS fallback ---
-    if (!idToken) {
-      await page.goto('https://tazipay.com/', { waitUntil: 'domcontentloaded', timeout: 60000 }).catch(e => log('TAZI-ERR', e.message));
-      await sleep(2000);
-      const popups = [];
-      ctx.on('page', async pp => { popups.push(pp); log('POPUP', pp.url().slice(0, 80)); });
-      const init = await page.evaluate(async (cid) => {
-        try {
-          if (!window.google || !window.google.accounts || !window.google.accounts.id) {
-            await new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
-          }
-          window.__cred = null;
-          google.accounts.id.initialize({ client_id: cid, callback: c => { window.__cred = c && c.credential; }, ux_mode: 'popup', auto_select: false });
-          const d = document.createElement('div'); d.id = 'gbtn'; d.style.cssText = 'position:fixed;top:10px;left:10px;z-index:999999;background:#fff'; document.body.appendChild(d);
-          google.accounts.id.renderButton(d, { type: 'standard', size: 'large' });
-          return 'ok';
-        } catch (e) { return 'ERR ' + e.message; }
-      }, CID).catch(e => 'EVAL ' + e.message);
-      log('GIS-INIT', init); await sleep(4000);
-      for (const f of page.frames()) { if (/accounts\.google\.com\/gsi\/(button|iframe)/.test(f.url())) { log('GIS-FRAME', f.url().slice(0, 80)); try { const el = await f.$('body'); const b = el && await el.boundingBox(); if (b) await page.mouse.click(b.x + Math.min(b.width - 15, 70), b.y + b.height / 2); } catch (e) { log('GIS-CLICK-ERR', e.message); } break; } }
-      for (let i = 0; i < 20 && !idToken; i++) {
-        await sleep(2000);
-        const cred = await page.evaluate(() => window.__cred).catch(() => null);
-        if (cred) { idToken = cred; break; }
-        for (const pp of popups) {
-          try {
-            if (pp.isClosed()) continue;
-            const pst = await state(pp);
-            const acc = pp.locator('[role=link], [role=button], div, li').filter({ hasText: EMAIL.split('@')[0] }).first();
-            const cont = pp.locator('button:has-text("Continue"), button:has-text("Allow"), button:has-text("Confirm")').first();
-            let hit = null;
-            if (await acc.count()) { hit = 'acct'; await acc.click().catch(() => {}); } else if (await cont.count()) { hit = 'cont'; await cont.click().catch(() => {}); }
-            log('POP-ADV', i, pst.url.slice(0, 70), 'clicked=', hit, '|', pst.txt.slice(0, 130));
-          } catch (e) {}
+    // --- id_token via GIS popup on tazipay.com ---
+    await page.goto('https://tazipay.com/', { waitUntil: 'domcontentloaded', timeout: 60000 }).catch(e => log('TAZI-ERR', e.message));
+    await sleep(2000);
+    const popups = [];
+    ctx.on('page', async pp => { popups.push(pp); log('POPUP', pp.url().slice(0, 80)); });
+    const init = await page.evaluate(async (cid) => {
+      try {
+        if (!window.google || !window.google.accounts || !window.google.accounts.id) {
+          await new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.onload = res; s.onerror = rej; document.head.appendChild(s); });
         }
-        log('GIS-WAIT', i, 'cred?', !!cred, 'popups', popups.length);
-        if (popups.length === 0 && i > 7) break;
+        window.__cred = null;
+        google.accounts.id.initialize({ client_id: cid, callback: c => { window.__cred = c && c.credential; }, ux_mode: 'popup', auto_select: false });
+        const d = document.createElement('div'); d.id = 'gbtn'; d.style.cssText = 'position:fixed;top:10px;left:10px;z-index:999999;background:#fff'; document.body.appendChild(d);
+        google.accounts.id.renderButton(d, { type: 'standard', size: 'large' });
+        return 'ok';
+      } catch (e) { return 'ERR ' + e.message; }
+    }, CID).catch(e => 'EVAL ' + e.message);
+    log('GIS-INIT', init); await sleep(4000);
+    for (const f of page.frames()) { if (/accounts\.google\.com\/gsi\/(button|iframe)/.test(f.url())) { log('GIS-FRAME', f.url().slice(0, 80)); try { const el = await f.$('body'); const b = el && await el.boundingBox(); if (b) await page.mouse.click(b.x + Math.min(b.width - 15, 70), b.y + b.height / 2); } catch (e) { log('GIS-CLICK-ERR', e.message); } break; } }
+    let idToken = null;
+    for (let i = 0; i < 30 && !idToken; i++) {
+      await sleep(2000);
+      const cred = await page.evaluate(() => window.__cred).catch(() => null);
+      if (cred) { idToken = cred; break; }
+      for (const pp of popups) {
+        try {
+          if (pp.isClosed()) continue;
+          const pst = await state(pp);
+          const acc = pp.locator('[role=link], [role=button], div, li').filter({ hasText: EMAIL.split('@')[0] }).first();
+          const emin = pp.locator('input[name=identifier], input[type=email]').first();
+          const pwin = pp.locator('input[type=password]').first();
+          const cont = pp.locator('button:has-text("Continue"), button:has-text("Allow"), button:has-text("Confirm"), button:has-text("Next")').first();
+          let hit = null;
+          if (await emin.count() && await emin.isVisible()) { hit = 'email'; await emin.fill(EMAIL); await sleep(300); await cont.click().catch(() => {}); }
+          else if (await pwin.count() && await pwin.isVisible()) { hit = 'pw'; await pwin.fill(PW); await sleep(300); await cont.click().catch(() => {}); }
+          else if (await acc.count()) { hit = 'acct'; await acc.click().catch(() => {}); }
+          else if (await cont.count()) { hit = 'cont'; await cont.click().catch(() => {}); }
+          if (hit) log('POP-ADV', i, pst.url.slice(0, 70), 'clicked=', hit, '|', pst.txt.slice(0, 150));
+        } catch (e) {}
       }
+      if (i % 3 === 0) log('GIS-WAIT', i, 'cred?', !!cred, 'popups', popups.length);
     }
     result.id_token = idToken || null;
     if (!idToken) { result.error = 'no_id_token'; return result; }
