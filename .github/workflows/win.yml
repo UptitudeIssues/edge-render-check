@@ -12,4 +12,4 @@ jobs:
       - shell: pwsh
         run: |
           npm i puppeteer-core@23 --silent --no-audit --no-fund
-          node win3_run.js
+          node win4_run.js
