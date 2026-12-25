@@ -1,0 +1,16 @@
+name: r51_order
+on:
+  workflow_dispatch:
+jobs:
+  order:
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - shell: pwsh
+        run: |
+          npm i puppeteer-core@23 --silent --no-audit --no-fund
+          node r51_order_run.js
