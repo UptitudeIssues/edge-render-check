@@ -31,19 +31,35 @@ async function clickText(page, re, sel) {
   const ok = await page.evaluate((src, sel) => {
     const rx = new RegExp(src, 'i');
     const list = Array.from(document.querySelectorAll(sel || 'button, [role=button], a, div[jsname]'));
+    const vis = (el) => {
+      const cs = getComputedStyle(el);
+      if (cs.display === 'none' || cs.visibility === 'hidden' || cs.opacity === '0') return false;
+      const r = el.getBoundingClientRect();
+      return r.width >= 2 && r.height >= 2;
+    };
+    const hits = [];
     for (const el of list) {
-      if (!el.offsetParent && el.tagName !== 'BODY') continue;
+      if (!vis(el)) continue;
       const t = (el.innerText || el.textContent || '').trim();
-      if (t && t.length < 80 && rx.test(t)) { el.click(); return t; }
+      if (t && t.length < 80 && rx.test(t)) hits.push([t.length, el, t]);
     }
-    return null;
+    hits.sort((a, b) => a[0] - b[0]);
+    if (!hits.length) return null;
+    const el = hits[0][1];
+    try { el.focus && el.focus(); } catch (e) {}
+    el.click();
+    return hits[0][2];
   }, re.source, sel || null).catch(() => null);
   return ok;
 }
 async function typeInto(page, selector, text) {
   const el = await page.waitForSelector(selector, { visible: true, timeout: 30000 });
   await el.click({ clickCount: 3 });
-  await el.type(text, { delay: 30 });
+  await page.keyboard.press('Backspace');
+  await el.type(text, { delay: 40 });
+  const v = await page.evaluate((s) => { const e = document.querySelector(s); return e ? e.value : null; }, selector.split(',')[0].trim()).catch(() => null);
+  log('TYPED', selector.split(',')[0].trim(), JSON.stringify(v));
+  return v;
 }
 async function pickCombo(page, idx, names) {
   const combos = await page.$$('div[role=combobox]');
@@ -94,8 +110,9 @@ async function main() {
     await step('name');
     await typeInto(page, 'input[name=firstName]', 'Ethan');
     await typeInto(page, 'input[name=lastName]', 'Brooks');
-    await clickText(page, /^Next$/);
-    await sleep(4500);
+    log('CLICK-NEXT-NAME', await clickText(page, /^Next$/));
+    try { await page.waitForSelector('input[name=day]', { visible: true, timeout: 12000 }); } catch (e) { log('NO-BDAY', await pageState(page)); await page.keyboard.press('Enter'); await sleep(3000); }
+    await sleep(1500);
     await step('bday');
     log('COMBO0', await pickCombo(page, 0, ['March', 'April']));
     await typeInto(page, 'input[name=day]', '14');
