@@ -1,0 +1,33 @@
+name: usersweep5
+on:
+  workflow_dispatch:
+    inputs:
+      user:
+        description: 'blessing or francis or sunmisola or daniel or sanjo'
+        required: true
+        default: 'blessing'
+      from:
+        description: 'start index'
+        required: false
+        default: '0'
+      to:
+        description: 'end index'
+        required: false
+        default: '50'
+jobs:
+  u:
+    runs-on: windows-latest
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - shell: pwsh
+        env:
+          SWEEP_USER: ${{ inputs.user }}
+          SWEEP_FROM: ${{ inputs.from }}
+          SWEEP_TO: ${{ inputs.to }}
+        run: |
+          npm i puppeteer-core@23 --silent --no-audit --no-fund
+          node usersweep5_run.js
